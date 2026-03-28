@@ -1,22 +1,29 @@
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+#!/usr/bin/env node
+
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import {
-  ListToolsRequestSchema,
-  CallToolRequestSchema,
-} from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
 import { execFile } from "node:child_process";
 import { readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 
-const server = new Server(
-  { name: "mcp-screenshot", version: "1.0.0" },
-  { capabilities: { tools: {} } }
+const server = new McpServer(
+  {
+    name: "mcp-screenshot",
+    version: "1.0.0",
+  },
+  {
+    instructions:
+      "Use screenshot_fullscreen to capture the entire screen. " +
+      "Use screenshot_region only when you know the exact pixel coordinates. " +
+      "Screenshots are returned as PNG images encoded in base64.",
+  }
 );
 
 function getTmpPath(): string {
-  return join(tmpdir(), `screenshot-${randomUUID()}.png`);
+  return join(tmpdir(), `mcp-screenshot-${randomUUID()}.png`);
 }
 
 function runScreencapture(args: string[]): Promise<void> {
@@ -30,86 +37,68 @@ function runScreencapture(args: string[]): Promise<void> {
 
 async function captureAndReturn(args: string[]) {
   const tmpFile = getTmpPath();
-  await runScreencapture([...args, tmpFile]);
-  const buffer = await readFile(tmpFile);
-  const base64 = buffer.toString("base64");
-  await unlink(tmpFile).catch(() => {});
-  return {
-    content: [
-      {
-        type: "image" as const,
-        data: base64,
-        mimeType: "image/png",
-      },
-    ],
-  };
+  try {
+    await runScreencapture([...args, tmpFile]);
+    const buffer = await readFile(tmpFile);
+    const base64 = buffer.toString("base64");
+    return {
+      content: [
+        {
+          type: "image" as const,
+          data: base64,
+          mimeType: "image/png",
+        },
+      ],
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      isError: true,
+      content: [
+        {
+          type: "text" as const,
+          text: `Screenshot failed: ${message}. Ensure Screen Recording permission is granted in System Settings > Privacy & Security > Screen Recording.`,
+        },
+      ],
+    };
+  } finally {
+    await unlink(tmpFile).catch(() => {});
+  }
 }
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: [
-    {
-      name: "screenshot_fullscreen",
-      description:
-        "Take a screenshot of the entire screen. Use this to see what the user sees on their display.",
-      inputSchema: {
-        type: "object" as const,
-        properties: {
-          display: {
-            type: "number",
-            description:
-              "Display number (1 = main display). Default: captures main display.",
-          },
-        },
-      },
-    },
-    {
-      name: "screenshot_region",
-      description:
-        "Take a screenshot of a specific rectangular region of the screen.",
-      inputSchema: {
-        type: "object" as const,
-        properties: {
-          x: { type: "number", description: "X coordinate of top-left corner" },
-          y: { type: "number", description: "Y coordinate of top-left corner" },
-          width: { type: "number", description: "Width in pixels" },
-          height: { type: "number", description: "Height in pixels" },
-        },
-        required: ["x", "y", "width", "height"],
-      },
-    },
-  ],
-}));
-
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
-  const { name, arguments: args } = request.params;
-
-  if (name === "screenshot_fullscreen") {
-    const captureArgs = ["-x", "-t", "png"];
-    const display = (args as { display?: number }).display;
+server.tool(
+  "screenshot_fullscreen",
+  "Capture the entire screen as a PNG image. Returns the screenshot encoded in base64. Requires macOS Screen Recording permission.",
+  {
+    display: z
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe("Display number (1 = main display). Omit to capture the main display."),
+  },
+  async ({ display }) => {
+    const args = ["-x", "-t", "png"];
     if (display) {
-      captureArgs.push("-D", String(display));
+      args.push("-D", String(display));
     }
-    return captureAndReturn(captureArgs);
+    return captureAndReturn(args);
   }
+);
 
-  if (name === "screenshot_region") {
-    const { x, y, width, height } = args as {
-      x: number;
-      y: number;
-      width: number;
-      height: number;
-    };
-    return captureAndReturn([
-      "-x",
-      "-t",
-      "png",
-      "-R",
-      `${x},${y},${width},${height}`,
-    ]);
+server.tool(
+  "screenshot_region",
+  "Capture a specific rectangular region of the screen as a PNG image. Coordinates are in pixels from the top-left corner of the display.",
+  {
+    x: z.number().int().min(0).describe("X coordinate of the top-left corner in pixels"),
+    y: z.number().int().min(0).describe("Y coordinate of the top-left corner in pixels"),
+    width: z.number().int().min(1).describe("Width of the region in pixels"),
+    height: z.number().int().min(1).describe("Height of the region in pixels"),
+  },
+  async ({ x, y, width, height }) => {
+    return captureAndReturn(["-x", "-t", "png", "-R", `${x},${y},${width},${height}`]);
   }
-
-  throw new Error(`Unknown tool: ${name}`);
-});
+);
 
 async function main() {
   const transport = new StdioServerTransport();
@@ -117,6 +106,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error("Server failed to start:", err);
+  console.error("mcp-screenshot: failed to start:", err);
   process.exit(1);
 });

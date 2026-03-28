@@ -1,7 +1,33 @@
 {
   "name": "mcp-screenshot",
   "version": "1.0.0",
+  "description": "MCP server for macOS screen capture — lets AI assistants see your screen",
+  "author": "zhandos717",
+  "license": "MIT",
   "type": "module",
+  "bin": {
+    "mcp-screenshot": "./src/index.ts"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "screenshot",
+    "screen-capture",
+    "macos",
+    "claude",
+    "ai-tools"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhandos717/mcp-screenshot.git"
+  },
+  "homepage": "https://github.com/zhandos717/mcp-screenshot",
+  "bugs": {
+    "url": "https://github.com/zhandos717/mcp-screenshot/issues"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "scripts": {
     "start": "tsx src/index.ts",
     "build": "tsc",
@@ -12,8 +38,8 @@
     "zod": "^3.23.0"
   },
   "devDependencies": {
-    "typescript": "^5.5.0",
+    "@types/node": "^22.0.0",
     "tsx": "^4.19.0",
-    "@types/node": "^22.0.0"
+    "typescript": "^5.5.0"
   }
 }
